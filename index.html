@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leave Tracker</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#ffffff; --text:#1c2230; --muted:#687083; --line:#e2e5eb;
+  --annual:#2f6fdb; --annual-bg:#dce7fb;
+  --sick:#c9731f; --sick-bg:#fbe8d4;
+  --other:#6f7689; --other-bg:#e6e8ed;
+  --hol:#178a5d; --hol-bg:#d8f1e6;
+  --weekend:#eef0f3; --off:#f9fafb; --danger:#c23b3b; --danger-bg:#fbe1e1; --focus:#2f6fdb;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171d; --panel:#1d2129; --text:#e6e9ef; --muted:#9aa2b3; --line:#2e3440;
+    --annual:#7ea6ff; --annual-bg:#22345a;
+    --sick:#f0a35a; --sick-bg:#4a3018;
+    --other:#aab1c2; --other-bg:#333947;
+    --hol:#5ccf9c; --hol-bg:#173d2e;
+    --weekend:#232831; --off:#191c22; --danger:#ff7a7a; --danger-bg:#4a2020; --focus:#7ea6ff;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14171d; --panel:#1d2129; --text:#e6e9ef; --muted:#9aa2b3; --line:#2e3440;
+  --annual:#7ea6ff; --annual-bg:#22345a;
+  --sick:#f0a35a; --sick-bg:#4a3018;
+  --other:#aab1c2; --other-bg:#333947;
+  --hol:#5ccf9c; --hol-bg:#173d2e;
+  --weekend:#232831; --off:#191c22; --danger:#ff7a7a; --danger-bg:#4a2020; --focus:#7ea6ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:22px;margin:0}
+h2{font-size:16px;margin:0 0 10px}
+a{color:var(--annual)}
+.muted{color:var(--muted)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:var(--muted)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+button.primary{background:var(--annual);border-color:var(--annual);color:#fff}
+button.danger{color:var(--danger)}
+button.small,.btn.small{padding:3px 9px;font-size:12px}
+.year{display:flex;align-items:center;gap:6px}
+.year strong{font-size:18px;min-width:52px;text-align:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card .big{font-size:26px;font-weight:650;margin:2px 0}
+.card dl{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:8px 0 0}
+.card dt{color:var(--muted)} .card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;display:flex;margin-top:8px}
+.bar span{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 12px;color:var(--muted);font-size:13px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;position:relative}
+.months{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.month{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+.month h3{margin:0 0 6px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.dow{font-size:11px;color:var(--muted);text-align:center;padding-bottom:2px}
+.day{aspect-ratio:1/1;border:1px solid transparent;border-radius:6px;background:transparent;padding:0;font-size:12px;display:flex;align-items:center;justify-content:center;position:relative;font-variant-numeric:tabular-nums}
+.day.we{background:var(--weekend);color:var(--muted)}
+.day.off{background:var(--off);color:var(--muted);opacity:.55;cursor:default}
+.day.hol{background:var(--hol-bg);color:var(--hol);font-weight:600}
+.day.annual{background:var(--annual-bg);color:var(--annual);font-weight:650}
+.day.sick{background:var(--sick-bg);color:var(--sick);font-weight:650}
+.day.other{background:var(--other-bg);color:var(--other);font-weight:650}
+.day.part::after{content:"";position:absolute;bottom:3px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:currentColor}
+.day.noev::before,.legend i.noev::before{content:"";position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
+.day.today{border-color:var(--text)}
+.day:not(.off):hover{border-color:var(--muted)}
+.empty{aspect-ratio:1/1}
+section.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.annual{background:var(--annual-bg);color:var(--annual)}
+.tag.sick{background:var(--sick-bg);color:var(--sick)}
+.tag.other{background:var(--other-bg);color:var(--other)}
+.tag.missing{background:var(--danger-bg);color:var(--danger)}
+.tag.src{background:var(--weekend);color:var(--text)}
+.evcell{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tablewrap{overflow-x:auto}
+details summary{cursor:pointer;font-weight:600}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+input,select,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%}
+textarea{resize:vertical;min-height:70px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);padding:18px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog h3{margin:0 0 4px}
+dialog form{display:flex;flex-direction:column;gap:10px}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:10px 12px 12px;margin:0;display:flex;flex-direction:column;gap:10px}
+legend{font-weight:600;font-size:13px;padding:0 4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:480px){.two{grid-template-columns:1fr}}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.actions{display:flex;gap:8px;align-items:center;margin-top:4px}
+.spacer{flex:1}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:10px;text-align:center;color:var(--muted);font-size:13px}
+.drop.over{border-color:var(--annual);color:var(--annual)}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.thumb{position:relative;width:96px;height:72px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.thumb img{width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block}
+.thumb button{position:absolute;top:3px;right:3px;padding:0 6px;font-size:12px;line-height:18px;border-radius:6px}
+.quote{white-space:pre-wrap;border-left:3px solid var(--line);margin:0;padding:6px 10px;background:var(--bg);border-radius:0 8px 8px 0}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0}
+.meta dt{color:var(--muted)} .meta dd{margin:0;overflow-wrap:anywhere}
+.shots{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.shots img{max-width:100%;border:1px solid var(--line);border-radius:8px;cursor:zoom-in}
+.shots figcaption{font-size:12px;color:var(--muted)}
+#lightbox{width:auto;max-width:calc(100vw - 32px);padding:8px}
+#lightbox img{display:block;max-width:calc(100vw - 50px);max-height:calc(100vh - 90px)}
+#status{font-size:12px}
+.notes{font-size:12px;color:var(--muted);margin-top:16px}
+.notes li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Leave Tracker</h1>
+      <div class="muted">Annual and sick leave with Malta public holidays and the approval behind each day. Click any working day to add, change or remove leave.</div>
+    </div>
+    <div class="toolbar">
+      <div class="year">
+        <button id="prevYear" aria-label="Previous year">&lsaquo;</button>
+        <strong id="yearLabel"></strong>
+        <button id="nextYear" aria-label="Next year">&rsaquo;</button>
+      </div>
+      <button id="btnExport">Export</button>
+      <label class="btn" style="flex-direction:row;color:var(--text)">Import<input id="fileImport" type="file" accept="application/json,.json" hidden></label>
+    </div>
+  </header>
+
+  <!-- Entries first: the dates taken and their approvals are what gets checked most often. -->
+  <section class="panel" style="margin:0 0 16px">
+    <h2 id="entriesTitle">Leave entries</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>Type</th><th class="num">Hours</th><th>Note</th><th>Evidence</th><th></th></tr></thead>
+      <tbody id="entries"></tbody>
+    </table></div>
+  </section>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="legend">
+    <span><i style="background:var(--annual-bg);border:1px solid var(--annual)"></i>Annual leave</span>
+    <span><i style="background:var(--sick-bg);border:1px solid var(--sick)"></i>Sick leave</span>
+    <span><i style="background:var(--other-bg);border:1px solid var(--other)"></i>Unpaid / other</span>
+    <span><i style="background:var(--hol-bg);border:1px solid var(--hol)"></i>Public holiday</span>
+    <span><i style="background:var(--weekend)"></i>Weekend</span>
+    <span>Dot = part day</span>
+    <span><i class="noev" style="background:var(--weekend)"></i>Red corner = no evidence yet</span>
+  </div>
+
+  <div class="months" id="months"></div>
+
+  <section class="panel">
+    <details>
+      <summary>Settings</summary>
+      <div class="form">
+        <label>Start date<input id="sStart" type="date"></label>
+        <label>Hours per week<input id="sWeekly" type="number" min="1" max="60" step="0.5"></label>
+        <label>Basic annual leave per full year (hours)<input id="sBasic" type="number" min="0" step="1"></label>
+        <label>Sick leave per full year (weeks)<input id="sSick" type="number" min="0" step="0.5"></label>
+        <label>First-year pro-rata method
+          <select id="sMethod">
+            <option value="split">Basic leave pro-rata, plus weekend holidays after start date</option>
+            <option value="flat">Whole entitlement (basic + all weekend holidays) pro-rata</option>
+          </select>
+        </label>
+        <label><span>Adjustment for <span id="adjYear"></span> (hours, +/-)</span><input id="sAdj" type="number" step="0.5"></label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button id="btnSaveSettings" class="primary">Save settings</button>
+        <span class="spacer"></span>
+        <button id="btnReset" class="danger">Reset to starting data</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:10px 0 0">Use the adjustment for carried-over leave or extra days the company grants. Everything, screenshots included, is saved in this browser only, so use Export now and then to keep a backup file.</p>
+    </details>
+  </section>
+
+  <ul class="notes">
+    <li>Annual leave: 192 h basic per full year (40 h week), plus 8 h for each public holiday that falls on a Saturday or Sunday (Cap. 252). Pro-rata in the first year.</li>
+    <li>Sick leave: statutory minimum of 2 working weeks per calendar year (SL 452.101), pro-rata in the first year. Sick leave does not come out of annual leave.</li>
+    <li>These are statutory minimum estimates. The company leave calculator is the final word.</li>
+    <li id="status" class="muted"></li>
+  </ul>
+</div>
+
+<dialog id="dayDlg">
+  <form id="dayForm">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgInfo" class="muted" style="font-size:13px"></div>
+    <div class="two">
+      <label>Type
+        <select id="fType">
+          <option value="annual">Annual leave</option>
+          <option value="sick">Sick leave</option>
+          <option value="other">Unpaid / other</option>
+        </select>
+      </label>
+      <label>Hours<input id="fHours" type="number" min="0.5" max="24" step="0.5" required></label>
+    </div>
+    <div class="row">
+      <button type="button" data-quick="full">Full day</button>
+      <button type="button" data-quick="half">Half day</button>
+    </div>
+    <label>Until (optional, fills every working day up to this date)<input id="fUntil" type="date"></label>
+    <label>Note<input id="fNote" type="text" maxlength="200" placeholder="e.g. afternoon off for university assignment"></label>
+
+    <fieldset>
+      <legend>Evidence (approval or proof)</legend>
+      <div class="two">
+        <label>Source
+          <select id="eSource">
+            <option value="">None</option>
+            <option>Slack</option>
+            <option>Email</option>
+            <option>WhatsApp</option>
+            <option>Teams</option>
+            <option>In person</option>
+            <option>Medical certificate</option>
+            <option>Other</option>
+          </select>
+        </label>
+        <label>Approved / sent by<input id="eFrom" type="text" maxlength="120" placeholder="e.g. your manager's name"></label>
+      </div>
+      <div class="two">
+        <label>Where (channel, thread or subject)<input id="eWhere" type="text" maxlength="200" placeholder="e.g. #general or DM"></label>
+        <label>Date and time sent<input id="eSentAt" type="datetime-local"></label>
+      </div>
+      <label>Message text<textarea id="eQuote" maxlength="4000" placeholder="Paste the request and the approval"></textarea></label>
+      <label>Link to the message<input id="eLink" type="url" maxlength="1000" placeholder="Slack: hover the message, then More actions > Copy link"></label>
+      <div id="eLinkErr" class="muted" style="color:var(--danger);font-size:12px" hidden>Only http, https, slack or mailto links are allowed.</div>
+      <div class="drop" id="drop">Screenshots: paste (Ctrl+V), drop images here, or <button type="button" id="btnPick" class="small">Choose files</button><input id="fileShots" type="file" accept="image/*" multiple hidden></div>
+      <div class="thumbs" id="thumbs"></div>
+    </fieldset>
+
+    <div class="actions">
+      <button type="button" id="btnRemove" class="danger">Remove</button>
+      <span class="spacer"></span>
+      <button type="button" id="btnCancel">Cancel</button>
+      <button type="submit" id="btnSave" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="evDlg">
+  <h3 id="evTitle"></h3>
+  <div id="evBody"></div>
+  <div class="actions" style="margin-top:14px">
+    <button type="button" id="evEdit">Edit</button>
+    <span class="spacer"></span>
+    <button type="button" id="evClose" class="primary">Close</button>
+  </div>
+</dialog>
+
+<dialog id="lightbox"><img id="lbImg" alt=""></dialog>
+
+<script>
+const STORE_KEY = 'leave-tracker-v1';
+// Bump seedVersion when adding entries or evidence below; `since` / `evidenceSince` mark the version that
+// introduced them, so saved browser data only picks up new items and deleted entries do not come back.
+const DEFAULT_STATE = {
+  seedVersion: 1,
+  settings: { startDate: '2026-01-01', weeklyHours: 40, basicHours: 192, sickWeeks: 2, method: 'split' },
+  adjustments: {},
+  entries: []
+};
+const TYPE_LABEL = { annual: 'Annual leave', sick: 'Sick leave', other: 'Unpaid / other' };
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DOW_LONG = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const isoOf = dt => iso(dt.getFullYear(), dt.getMonth(), dt.getDate());
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const r1 = n => Math.round(n * 10) / 10;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const todayIso = isoOf(new Date());
+
+// Links and image paths come from user input or imported files, so only safe schemes are rendered
+const safeLink = u => { u = String(u || '').trim(); return /^(https?:|slack:|mailto:)/i.test(u) ? u : ''; };
+const safePath = p => { p = String(p || '').trim(); return /^[\w\-. /]+$/.test(p) && !p.includes('..') ? p : ''; };
+const hasEvidence = ev => !!ev && !!(ev.source || ev.from || ev.where || ev.sentAt || ev.quote || ev.link || ev.images.length);
+function fmtSent(s) {
+  if (!s) return '';
+  const [d, t] = s.split('T'), dt = parse(d);
+  return `${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}${t ? ', ' + t.slice(0, 5) : ''}`;
+}
+
+function normEvidence(ev) {
+  if (!ev || typeof ev !== 'object') return null;
+  const out = {
+    source: String(ev.source || ''), from: String(ev.from || ''), where: String(ev.where || ''),
+    sentAt: /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?/.test(ev.sentAt || '') ? String(ev.sentAt).slice(0, 16) : '',
+    quote: String(ev.quote || ''), link: safeLink(ev.link),
+    images: (Array.isArray(ev.images) ? ev.images : []).map(i => {
+      if (i && typeof i.id === 'string') return { id: i.id, caption: String(i.caption || '') };
+      if (i && safePath(i.path)) return { path: safePath(i.path), caption: String(i.caption || '') };
+      return null;
+    }).filter(Boolean)
+  };
+  return hasEvidence(out) ? out : null;
+}
+function normEntry(e) {
+  return { date: e.date, type: TYPE_LABEL[e.type] ? e.type : 'other', hours: Number(e.hours) || 0, note: e.note ? String(e.note) : '', evidence: normEvidence(e.evidence) };
+}
+function normalise(s) {
+  return {
+    seedVersion: Number(s && s.seedVersion) || 1,
+    settings: Object.assign({}, DEFAULT_STATE.settings, (s && s.settings) || {}),
+    adjustments: (s && typeof s.adjustments === 'object' && s.adjustments) || {},
+    entries: (s && Array.isArray(s.entries) ? s.entries : []).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.date)).map(normEntry)
+  };
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const s = normalise(JSON.parse(raw));
+      if (s.seedVersion < DEFAULT_STATE.seedVersion) {
+        for (const d of DEFAULT_STATE.entries) {
+          const ex = s.entries.find(e => e.date === d.date);
+          if (!ex) { if ((d.since || 1) > s.seedVersion) s.entries.push(normEntry(clone(d))); }
+          else if (!ex.evidence && d.evidence && (d.evidenceSince || 1) > s.seedVersion) ex.evidence = normEvidence(clone(d.evidence));
+        }
+        s.seedVersion = DEFAULT_STATE.seedVersion;
+        localStorage.setItem(STORE_KEY, JSON.stringify(s));
+      }
+      return s;
+    }
+  } catch (e) {}
+  return normalise(clone(DEFAULT_STATE));
+}
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    setStatus('Saved in this browser at ' + new Date().toLocaleTimeString());
+  } catch (e) {
+    setStatus('Could not save in this browser. Use Export to keep a copy.');
+  }
+}
+function setStatus(t) { $('status').textContent = t; }
+
+// Screenshots live in IndexedDB (localStorage is too small for images); falls back to memory if blocked
+const Shots = {
+  db: null, mem: new Map(),
+  async open() {
+    if (this.db !== null) return this.db;
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open('leave-tracker', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('images');
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+    } catch (e) { this.db = false; setStatus('Screenshots cannot be stored in this browser window. Export to keep them.'); }
+    return this.db;
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    if (!db) return fn(null);
+    return new Promise((res, rej) => {
+      const t = db.transaction('images', mode), req = fn(t.objectStore('images'));
+      t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(id, data) { return this.run('readwrite', s => s ? s.put(data, id) : void this.mem.set(id, data)); },
+  // With a store, fn returns an IDBRequest and run() resolves its result; without one, fn returns the value itself
+  get(id) { return this.run('readonly', s => s ? s.get(id) : this.mem.get(id)); },
+  del(id) { return this.run('readwrite', s => s ? s.delete(id) : void this.mem.delete(id)); },
+  keys() { return this.run('readonly', s => s ? s.getAllKeys() : [...this.mem.keys()]); }
+};
+async function imgSrc(img) {
+  if (img.data) return img.data;
+  if (img.path) return encodeURI(img.path);
+  return (await Shots.get(img.id).catch(() => null)) || '';
+}
+function referencedIds() {
+  const ids = new Set();
+  for (const e of state.entries) if (e.evidence) for (const i of e.evidence.images) if (i.id) ids.add(i.id);
+  return ids;
+}
+async function collectGarbage() {
+  try {
+    const keep = referencedIds();
+    for (const k of (await Shots.keys()) || []) if (!keep.has(k)) await Shots.del(k);
+  } catch (e) {}
+}
+async function fileToDataUrl(file) {
+  // Downscale so one screenshot stays a few hundred KB; text stays readable at 1800 px
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const sc = Math.min(1, 1800 / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    let d = c.toDataURL('image/webp', 0.92);
+    if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', 0.92);
+    return d;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+let state = load();
+let year = Math.max(new Date().getFullYear(), parse(state.settings.startDate).getFullYear());
+
+// Malta public holidays (14), including Good Friday from the Easter date
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, month - 1, day);
+}
+const holCache = {};
+function holidays(y) {
+  if (holCache[y]) return holCache[y];
+  const fixed = [
+    [0, 1, "New Year's Day"], [1, 10, "St Paul's Shipwreck"], [2, 19, 'St Joseph'], [2, 31, 'Freedom Day'],
+    [4, 1, "Workers' Day"], [5, 7, 'Sette Giugno'], [5, 29, 'St Peter and St Paul (Mnarja)'],
+    [7, 15, 'Assumption'], [8, 8, 'Victory Day'], [8, 21, 'Independence Day'],
+    [11, 8, 'Immaculate Conception'], [11, 13, 'Republic Day'], [11, 25, 'Christmas Day']
+  ];
+  const map = new Map(fixed.map(([m, d, n]) => [iso(y, m, d), n]));
+  const gf = easter(y); gf.setDate(gf.getDate() - 2);
+  map.set(isoOf(gf), 'Good Friday');
+  return (holCache[y] = new Map([...map.entries()].sort()));
+}
+const isWeekend = dt => dt.getDay() === 0 || dt.getDay() === 6;
+const isWorkday = s => { const dt = parse(s); return !isWeekend(dt) && !holidays(dt.getFullYear()).has(s); };
+
+function entitlement(y) {
+  const s = state.settings, start = parse(s.startDate);
+  if (isNaN(start) || y < start.getFullYear()) return null;
+  const jan1 = new Date(y, 0, 1), dec31 = new Date(y, 11, 31), from = start > jan1 ? start : jan1;
+  const daysInYear = Math.round((dec31 - jan1) / 864e5) + 1;
+  const days = Math.round((dec31 - from) / 864e5) + 1;
+  const frac = days / daysInYear;
+  const hpd = s.weeklyHours / 5;
+  let wk = 0, wkAfter = 0;
+  for (const d of holidays(y).keys()) {
+    const dt = parse(d);
+    if (isWeekend(dt)) { wk++; if (dt >= from) wkAfter++; }
+  }
+  const base = s.method === 'flat' ? (s.basicHours + wk * hpd) * frac : s.basicHours * frac + wkAfter * hpd;
+  const adj = Number(state.adjustments[y] || 0);
+  return { annual: base + adj, base, adj, sick: s.sickWeeks * s.weeklyHours * frac, frac, days, daysInYear, wk, wkAfter, hpd };
+}
+function usage(y) {
+  const u = { annual: { taken: 0, booked: 0 }, sick: { taken: 0, booked: 0 }, other: { taken: 0, booked: 0 } };
+  for (const e of state.entries) {
+    if (!e.date.startsWith(y + '-')) continue;
+    u[e.type][e.date <= todayIso ? 'taken' : 'booked'] += e.hours;
+  }
+  return u;
+}
+
+function card(title, ent, u, color, hpd, extra) {
+  const used = u.taken + u.booked, left = ent - used;
+  const pct = v => Math.max(0, Math.min(100, ent > 0 ? v / ent * 100 : 0));
+  return `<div class="card">
+    <div class="muted">${title}</div>
+    <div class="big" style="color:${left < 0 ? 'var(--danger)' : color}">${r1(left)} h left</div>
+    <div class="muted">about ${r1(left / hpd)} days</div>
+    <div class="bar"><span style="width:${pct(u.taken)}%;background:${color}"></span><span style="width:${pct(u.booked)}%;background:${color};opacity:.45"></span></div>
+    <dl>
+      <dt>Entitlement</dt><dd>${r1(ent)} h</dd>
+      <dt>Taken</dt><dd>${r1(u.taken)} h</dd>
+      <dt>Booked (future)</dt><dd>${r1(u.booked)} h</dd>
+      ${extra || ''}
+    </dl></div>`;
+}
+function renderCards() {
+  const ent = entitlement(year), u = usage(year);
+  if (!ent) { $('cards').innerHTML = `<div class="card">No entitlement before the start date (${esc(state.settings.startDate)}).</div>`; return; }
+  const methodNote = ent.frac < 1 ? `<dt>Year worked</dt><dd>${ent.days}/${ent.daysInYear} days</dd>` : '';
+  const holExtra = `<dt>Weekend holidays added</dt><dd>${state.settings.method === 'flat' || ent.frac >= 1 ? ent.wk : ent.wkAfter} x ${r1(ent.hpd)} h</dd>`
+    + (ent.adj ? `<dt>Adjustment</dt><dd>${ent.adj > 0 ? '+' : ''}${r1(ent.adj)} h</dd>` : '') + methodNote;
+  const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence).length;
+  const upcoming = [];
+  for (const y of [year, year + 1]) for (const [d, n] of holidays(y)) if (d >= todayIso && upcoming.length < 4) {
+    const dt = parse(d);
+    upcoming.push(`<dt>${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0, 3)} ${dt.getFullYear() !== year ? dt.getFullYear() : ''}</dt><dd>${esc(n)}${isWeekend(dt) ? ' (weekend, +' + r1(ent.hpd) + ' h)' : ''}</dd>`);
+  }
+  $('cards').innerHTML =
+    card('Annual leave ' + year, ent.annual, u.annual, 'var(--annual)', ent.hpd, holExtra) +
+    card('Sick leave ' + year, ent.sick, u.sick, 'var(--sick)', ent.hpd, methodNote) +
+    `<div class="card"><div class="muted">Unpaid / other ${year}</div><div class="big">${r1(u.other.taken + u.other.booked)} h</div>
+      <div class="muted">${missing ? `<span class="tag missing">${missing} ${missing === 1 ? 'entry' : 'entries'} without evidence</span>` : 'Every entry has evidence'}</div>
+      <dl style="margin-top:14px"><dt style="grid-column:1/-1;color:var(--text);font-weight:600">Next public holidays</dt>${upcoming.join('') || '<dt>None left</dt><dd></dd>'}</dl></div>`;
+}
+
+function renderMonths() {
+  const hol = holidays(year), start = state.settings.startDate;
+  const byDate = new Map(state.entries.map(e => [e.date, e]));
+  const hpd = state.settings.weeklyHours / 5;
+  let html = '';
+  for (let m = 0; m < 12; m++) {
+    const first = new Date(year, m, 1), lead = (first.getDay() + 6) % 7, n = new Date(year, m + 1, 0).getDate();
+    html += `<div class="month"><h3>${MONTHS[m]}</h3><div class="grid">${DOW.map(d => `<div class="dow">${d[0]}</div>`).join('')}`;
+    for (let i = 0; i < lead; i++) html += '<div class="empty"></div>';
+    for (let d = 1; d <= n; d++) {
+      const s = iso(year, m, d), dt = new Date(year, m, d), cls = ['day'];
+      let title = `${DOW_LONG[dt.getDay()]} ${d} ${MONTHS[m]}`;
+      const e = byDate.get(s);
+      if (s < start) { cls.push('off'); title += ' (before start date)'; }
+      else if (hol.has(s)) { cls.push('hol'); title += ': ' + hol.get(s); }
+      else if (isWeekend(dt)) cls.push('we');
+      if (e) {
+        cls.push(e.type);
+        title += `: ${TYPE_LABEL[e.type]}, ${r1(e.hours)} h${e.note ? ' (' + e.note + ')' : ''}`;
+        title += e.evidence ? `. Evidence: ${e.evidence.source || 'saved'}${e.evidence.from ? ', ' + e.evidence.from : ''}` : '. No evidence yet';
+        if (e.hours < hpd) cls.push('part');
+        if (!e.evidence) cls.push('noev');
+      }
+      if (s === todayIso) { cls.push('today'); title += ' (today)'; }
+      html += `<button type="button" class="${cls.join(' ')}" data-date="${s}" title="${esc(title)}" aria-label="${esc(title)}"${s < start ? ' disabled' : ''}>${d}</button>`;
+    }
+    html += '</div></div>';
+  }
+  $('months').innerHTML = html;
+}
+
+function evidenceCell(e) {
+  const ev = e.evidence;
+  if (!ev) return `<span class="tag missing">Missing</span> <button type="button" class="small" data-edit="${e.date}">Add</button>`;
+  const bits = [];
+  if (ev.source) bits.push(`<span class="tag src">${esc(ev.source)}</span>`);
+  const who = [ev.from, fmtSent(ev.sentAt)].filter(Boolean).join(', ');
+  if (who) bits.push(`<span class="muted">${esc(who)}</span>`);
+  bits.push(`<button type="button" class="small" data-view="${e.date}">View${ev.images.length ? ` (${ev.images.length} screenshot${ev.images.length > 1 ? 's' : ''})` : ''}</button>`);
+  if (ev.link) bits.push(`<a class="btn small" href="${esc(ev.link)}" target="_blank" rel="noopener noreferrer">Open message</a>`);
+  return `<div class="evcell">${bits.join('')}</div>`;
+}
+function renderEntries() {
+  const rows = state.entries.filter(e => e.date.startsWith(year + '-')).sort((a, b) => a.date.localeCompare(b.date));
+  $('entriesTitle').textContent = `Leave entries ${year} (${rows.length})`;
+  $('entries').innerHTML = rows.length ? rows.map(e => {
+    const dt = parse(e.date);
+    return `<tr><td style="white-space:nowrap">${DOW_LONG[dt.getDay()].slice(0, 3)} ${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}</td>
+      <td><span class="tag ${e.type}">${TYPE_LABEL[e.type]}</span>${e.date > todayIso ? ' <span class="muted">booked</span>' : ''}</td>
+      <td class="num">${r1(e.hours)}</td><td>${esc(e.note)}</td><td>${evidenceCell(e)}</td>
+      <td><button type="button" class="small" data-edit="${e.date}">Edit</button></td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="muted">No leave this year yet. Click a day on the calendar to add one.</td></tr>';
+}
+
+function renderSettings() {
+  const s = state.settings;
+  $('sStart').value = s.startDate; $('sWeekly').value = s.weeklyHours; $('sBasic').value = s.basicHours;
+  $('sSick').value = s.sickWeeks; $('sMethod').value = s.method;
+  $('adjYear').textContent = year; $('sAdj').value = state.adjustments[year] || 0;
+}
+function render() {
+  $('yearLabel').textContent = year;
+  $('prevYear').disabled = year <= parse(state.settings.startDate).getFullYear();
+  renderCards(); renderMonths(); renderEntries(); renderSettings();
+}
+
+// Evidence viewer
+let viewing = null;
+async function viewEvidence(s) {
+  const e = state.entries.find(x => x.date === s); if (!e || !e.evidence) return;
+  const ev = e.evidence, dt = parse(s);
+  viewing = s;
+  $('evTitle').textContent = `Evidence: ${DOW_LONG[dt.getDay()]} ${dt.getDate()} ${MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
+  const meta = [
+    ['Leave', `${TYPE_LABEL[e.type]}, ${r1(e.hours)} h`], ['Source', ev.source], ['Approved / sent by', ev.from],
+    ['Where', ev.where], ['Sent', fmtSent(ev.sentAt)]
+  ].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
+  $('evBody').innerHTML = `<dl class="meta">${meta}${ev.link ? `<dt>Link</dt><dd><a href="${esc(ev.link)}" target="_blank" rel="noopener noreferrer">Open the original message</a></dd>` : ''}</dl>
+    ${ev.quote ? `<blockquote class="quote">${esc(ev.quote)}</blockquote>` : ''}
+    <div class="shots">${ev.images.map((im, i) => `<figure style="margin:0"><img data-i="${i}" alt="${esc(im.caption || 'Screenshot ' + (i + 1))}"><figcaption>${esc(im.caption || '')}${im.path ? ` (file: ${esc(im.path)})` : ''}</figcaption></figure>`).join('')}</div>`;
+  $('evDlg').showModal();
+  const imgs = $('evBody').querySelectorAll('img[data-i]');
+  for (const el of imgs) {
+    const im = ev.images[Number(el.dataset.i)];
+    el.src = await imgSrc(im);
+    el.onerror = () => { el.replaceWith(Object.assign(document.createElement('div'), { className: 'muted', textContent: im.path ? `Screenshot not found at ${im.path} (keep it next to this HTML file).` : 'Screenshot missing from this browser. Import a backup that has it.' })); };
+  }
+}
+$('evClose').addEventListener('click', () => $('evDlg').close());
+$('evEdit').addEventListener('click', () => { $('evDlg').close(); openDay(viewing); });
+$('evBody').addEventListener('click', ev => { const img = ev.target.closest('img'); if (img) openLightbox(img.src); });
+function openLightbox(src) { $('lbImg').src = src; $('lightbox').showModal(); }
+$('lightbox').addEventListener('click', () => $('lightbox').close());
+
+// Day dialog
+let current = null, draftImages = [];
+function openDay(s) {
+  const dt = parse(s), e = state.entries.find(x => x.date === s), hol = holidays(dt.getFullYear()).get(s);
+  const hpd = state.settings.weeklyHours / 5, ev = e && e.evidence;
+  current = s;
+  $('dlgTitle').textContent = `${DOW_LONG[dt.getDay()]} ${dt.getDate()} ${MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
+  $('dlgInfo').textContent = hol ? `Public holiday (${hol}). No leave is needed on this day.` : isWeekend(dt) ? 'Weekend. No leave is needed on this day.' : '';
+  $('fType').value = e ? e.type : 'annual';
+  $('fHours').value = e ? e.hours : hpd;
+  $('fNote').value = e ? e.note : '';
+  $('fUntil').value = ''; $('fUntil').min = s;
+  $('eSource').value = ev ? ev.source : ''; $('eFrom').value = ev ? ev.from : ''; $('eWhere').value = ev ? ev.where : '';
+  $('eSentAt').value = ev ? ev.sentAt : ''; $('eQuote').value = ev ? ev.quote : ''; $('eLink').value = ev ? ev.link : '';
+  $('eLinkErr').hidden = true;
+  draftImages = ev ? ev.images.map(i => ({ ...i })) : [];
+  renderThumbs();
+  $('btnRemove').hidden = !e;
+  $('btnSave').disabled = !e && !isWorkday(s);
+  $('dayDlg').showModal();
+}
+async function renderThumbs() {
+  $('thumbs').innerHTML = draftImages.map((im, i) => `<div class="thumb"><img data-i="${i}" alt="Screenshot ${i + 1}"><button type="button" data-del="${i}" aria-label="Remove screenshot">x</button></div>`).join('');
+  for (const el of $('thumbs').querySelectorAll('img')) el.src = await imgSrc(draftImages[Number(el.dataset.i)]);
+}
+$('thumbs').addEventListener('click', ev => {
+  const del = ev.target.closest('[data-del]');
+  if (del) { draftImages.splice(Number(del.dataset.del), 1); renderThumbs(); return; }
+  const img = ev.target.closest('img'); if (img) openLightbox(img.src);
+});
+async function addFiles(files) {
+  for (const f of files) {
+    if (!f || !f.type.startsWith('image/')) continue;
+    try {
+      draftImages.push({ id: 'img-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), caption: f.name && f.name !== 'image.png' ? f.name : '', data: await fileToDataUrl(f) });
+    } catch (e) { setStatus('Could not read one of the images.'); }
+  }
+  renderThumbs();
+}
+$('btnPick').addEventListener('click', () => $('fileShots').click());
+$('fileShots').addEventListener('change', ev => { addFiles([...ev.target.files]); ev.target.value = ''; });
+$('dayDlg').addEventListener('paste', ev => {
+  const files = [...(ev.clipboardData ? ev.clipboardData.items : [])].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile());
+  if (files.length) { ev.preventDefault(); addFiles(files); }
+});
+$('drop').addEventListener('dragover', ev => { ev.preventDefault(); $('drop').classList.add('over'); });
+$('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
+$('drop').addEventListener('drop', ev => { ev.preventDefault(); $('drop').classList.remove('over'); addFiles([...ev.dataTransfer.files]); });
+
+function upsert(s, data) {
+  const i = state.entries.findIndex(x => x.date === s);
+  const entry = { date: s, ...clone(data) };
+  if (i >= 0) state.entries[i] = entry; else state.entries.push(entry);
+}
+$('dayForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const rawLink = $('eLink').value.trim();
+  if (rawLink && !safeLink(rawLink)) { $('eLinkErr').hidden = false; $('eLink').focus(); return; }
+  const hours = Number($('fHours').value) || 0;
+  if (hours <= 0) return;
+  for (const im of draftImages) if (im.data) { await Shots.put(im.id, im.data).catch(() => {}); delete im.data; }
+  const evidence = normEvidence({
+    source: $('eSource').value, from: $('eFrom').value.trim(), where: $('eWhere').value.trim(),
+    sentAt: $('eSentAt').value, quote: $('eQuote').value.trim(), link: rawLink, images: draftImages
+  });
+  const data = { type: $('fType').value, hours, note: $('fNote').value.trim(), evidence };
+  const until = $('fUntil').value;
+  if (until && until > current) {
+    let n = 0;
+    for (let dt = parse(current); isoOf(dt) <= until; dt.setDate(dt.getDate() + 1)) {
+      const s = isoOf(dt);
+      if (isWorkday(s) && s >= state.settings.startDate) { upsert(s, data); n++; }
+    }
+    setStatus(`Added ${n} working days.`);
+  } else upsert(current, data);
+  save(); $('dayDlg').close(); render(); collectGarbage();
+});
+document.querySelectorAll('[data-quick]').forEach(b => b.addEventListener('click', () => {
+  const hpd = state.settings.weeklyHours / 5;
+  $('fHours').value = b.dataset.quick === 'half' ? hpd / 2 : hpd;
+}));
+$('btnRemove').addEventListener('click', () => {
+  if (!confirm('Remove this leave day and its evidence?')) return;
+  state.entries = state.entries.filter(x => x.date !== current);
+  save(); $('dayDlg').close(); render(); collectGarbage();
+});
+$('btnCancel').addEventListener('click', () => $('dayDlg').close());
+$('months').addEventListener('click', ev => { const b = ev.target.closest('button[data-date]'); if (b && !b.disabled) openDay(b.dataset.date); });
+$('entries').addEventListener('click', ev => {
+  const v = ev.target.closest('[data-view]'); if (v) return viewEvidence(v.dataset.view);
+  const b = ev.target.closest('[data-edit]'); if (b) openDay(b.dataset.edit);
+});
+
+// Toolbar
+$('prevYear').addEventListener('click', () => { year--; render(); });
+$('nextYear').addEventListener('click', () => { year++; render(); });
+$('btnExport').addEventListener('click', async () => {
+  const out = clone(state); out.images = {};
+  for (const id of referencedIds()) { const d = await Shots.get(id).catch(() => null); if (d) out.images[id] = d; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
+  a.download = `leave-tracker-${todayIso}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setStatus(`Exported a backup with ${Object.keys(out.images).length} stored screenshot(s). Screenshot files next to the HTML are referenced by path.`);
+});
+$('fileImport').addEventListener('change', async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  try {
+    const obj = JSON.parse(await f.text());
+    for (const [id, d] of Object.entries(obj.images || {})) if (typeof d === 'string' && d.startsWith('data:image/')) await Shots.put(id, d);
+    state = normalise(obj);
+    save(); render(); collectGarbage(); setStatus(`Imported ${state.entries.length} entries from ${f.name}.`);
+  } catch (e) { setStatus('That file could not be read as a leave tracker backup.'); }
+  ev.target.value = '';
+});
+$('btnSaveSettings').addEventListener('click', () => {
+  const s = state.settings;
+  if ($('sStart').value) s.startDate = $('sStart').value;
+  s.weeklyHours = Number($('sWeekly').value) || 40;
+  s.basicHours = Number($('sBasic').value) || 0;
+  s.sickWeeks = Number($('sSick').value) || 0;
+  s.method = $('sMethod').value;
+  const adj = Number($('sAdj').value) || 0;
+  if (adj) state.adjustments[year] = adj; else delete state.adjustments[year];
+  year = Math.max(year, parse(s.startDate).getFullYear());
+  save(); render();
+});
+$('btnReset').addEventListener('click', () => {
+  if (!confirm('Replace everything with the starting data? Export first if you want a backup.')) return;
+  state = normalise(clone(DEFAULT_STATE));
+  save(); render(); collectGarbage();
+});
+
+render();
+</script>
+</body>
+</html>

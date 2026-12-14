@@ -1,0 +1,14 @@
+{
+  "name": "leave-tracker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-08",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "leave-tracker", "database_id": "79696f31-d864-4cf2-9c49-8ea37fcc4704" }
+  ]
+}

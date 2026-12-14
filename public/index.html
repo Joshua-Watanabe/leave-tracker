@@ -57,6 +57,7 @@ button.small,.btn.small{padding:3px 9px;font-size:12px}
 .bar span{display:block;height:100%}
 .legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 12px;color:var(--muted);font-size:13px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;position:relative}
+body.readonly #importLbl,body.readonly #btnSaveSettings,body.server #btnReset{display:none!important}
 .months{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .month{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
 .month h3{margin:0 0 6px;font-size:14px}
@@ -127,7 +128,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
   <header>
     <div>
       <h1>Leave Tracker</h1>
-      <div class="muted">Annual and sick leave with Malta public holidays and the approval behind each day. Click any working day to add, change or remove leave.</div>
+      <div class="muted" id="intro">Annual and sick leave with Malta public holidays and the approval behind each day. Click any working day to add, change or remove leave.</div>
     </div>
     <div class="toolbar">
       <div class="year">
@@ -135,8 +136,9 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
         <strong id="yearLabel"></strong>
         <button id="nextYear" aria-label="Next year">&rsaquo;</button>
       </div>
+      <button id="btnOwner" hidden>Owner login</button>
       <button id="btnExport">Export</button>
-      <label class="btn" style="flex-direction:row;color:var(--text)">Import<input id="fileImport" type="file" accept="application/json,.json" hidden></label>
+      <label class="btn" id="importLbl" style="flex-direction:row;color:var(--text)">Import<input id="fileImport" type="file" accept="application/json,.json" hidden></label>
     </div>
   </header>
 
@@ -166,7 +168,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
   <section class="panel">
     <details>
       <summary>Settings</summary>
-      <div class="form">
+      <div class="form" id="settingsForm">
         <label>Start date<input id="sStart" type="date"></label>
         <label>Hours per week<input id="sWeekly" type="number" min="1" max="60" step="0.5"></label>
         <label>Basic annual leave per full year (hours)<input id="sBasic" type="number" min="0" step="1"></label>
@@ -184,7 +186,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
         <span class="spacer"></span>
         <button id="btnReset" class="danger">Reset to starting data</button>
       </div>
-      <p class="muted" style="font-size:12px;margin:10px 0 0">Use the adjustment for carried-over leave or extra days the company grants. Everything, screenshots included, is saved in this browser only, so use Export now and then to keep a backup file.</p>
+      <p class="muted" id="storeNote" style="font-size:12px;margin:10px 0 0">Use the adjustment for carried-over leave or extra days the company grants. Everything, screenshots included, is saved in this browser only, so use Export now and then to keep a backup file.</p>
     </details>
   </section>
 
@@ -290,6 +292,15 @@ const r1 = n => Math.round(n * 10) / 10;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 const todayIso = isoOf(new Date());
+const thisYear = new Date().getFullYear();
+// The calendar can be opened one year ahead. That year does not get its own allowance yet: it only uses what is left over.
+const maxYear = thisYear + 1;
+
+// Server mode: served with the /api endpoints, the data lives on the server for everyone with the link and only the
+// owner (the holder of the key) can change it. Opened from a file or a plain static server, it stays browser-only.
+let server = false, serverRev = 0, ownerKey = '', canEdit = true;
+const KEY_STORE = 'leave-tracker-owner-key';
+const authHeaders = () => ({ Authorization: 'Bearer ' + ownerKey });
 
 // Links and image paths come from user input or imported files, so only safe schemes are rendered
 const safeLink = u => { u = String(u || '').trim(); return /^(https?:|slack:|mailto:)/i.test(u) ? u : ''; };
@@ -345,13 +356,35 @@ function load() {
   } catch (e) {}
   return normalise(clone(DEFAULT_STATE));
 }
+let saveChain = Promise.resolve();
 function save() {
+  if (server) { saveChain = saveChain.then(saveToServer); return saveChain; }
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
     setStatus('Saved in this browser at ' + new Date().toLocaleTimeString());
   } catch (e) {
     setStatus('Could not save in this browser. Use Export to keep a copy.');
   }
+}
+async function saveToServer() {
+  setStatus('Saving...');
+  let note = '';
+  try {
+    const r = await fetch('/api/state', { method: 'PUT', headers: { ...authHeaders(), 'content-type': 'application/json' }, body: JSON.stringify({ baseRev: serverRev, state }) });
+    if (r.ok) { serverRev = (await r.json()).rev; setStatus('Saved for everyone at ' + new Date().toLocaleTimeString()); return; }
+    if (r.status === 401) { await setOwner(''); note = 'The owner key was not accepted, so the last change was not saved. Log in again.'; }
+    else if (r.status === 409) note = 'The data was changed somewhere else, so the last change was not saved. The latest data is shown now.';
+    else note = 'Could not save (error ' + r.status + '), so the last change is not on the server.';
+  } catch (e) { setStatus('Could not reach the server, so the last change is not saved. Reload the page before editing again.'); return; }
+  await pullState();
+  setStatus(note);
+}
+async function pullState() {
+  try {
+    const data = await (await fetch('/api/state', { cache: 'no-store' })).json();
+    state = normalise(data.state || clone(DEFAULT_STATE)); serverRev = data.rev;
+    render();
+  } catch (e) {}
 }
 function setStatus(t) { $('status').textContent = t; }
 
@@ -377,15 +410,27 @@ const Shots = {
       t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
     });
   },
-  put(id, data) { return this.run('readwrite', s => s ? s.put(data, id) : void this.mem.set(id, data)); },
+  put(id, data) { if (server) return serverPutImage(id, data); return this.run('readwrite', s => s ? s.put(data, id) : void this.mem.set(id, data)); },
   // With a store, fn returns an IDBRequest and run() resolves its result; without one, fn returns the value itself
-  get(id) { return this.run('readonly', s => s ? s.get(id) : this.mem.get(id)); },
-  del(id) { return this.run('readwrite', s => s ? s.delete(id) : void this.mem.delete(id)); },
+  get(id) { if (server) return serverGetImage(id); return this.run('readonly', s => s ? s.get(id) : this.mem.get(id)); },
+  del(id) { if (server) return Promise.resolve(); return this.run('readwrite', s => s ? s.delete(id) : void this.mem.delete(id)); },
   keys() { return this.run('readonly', s => s ? s.getAllKeys() : [...this.mem.keys()]); }
 };
+async function serverPutImage(id, dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const r = await fetch('/api/img/' + encodeURIComponent(id), { method: 'PUT', headers: { ...authHeaders(), 'content-type': blob.type }, body: blob });
+  if (!r.ok) throw new Error(r.status === 413 ? 'That screenshot is too large for the server (limit 1.4 MB).' : r.status === 401 ? 'The owner key was not accepted.' : 'Upload failed (error ' + r.status + ').');
+}
+async function serverGetImage(id) {
+  const r = await fetch('/api/img/' + encodeURIComponent(id));
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  return new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+}
 async function imgSrc(img) {
   if (img.data) return img.data;
   if (img.path) return encodeURI(img.path);
+  if (server && img.id) return '/api/img/' + encodeURIComponent(img.id);
   return (await Shots.get(img.id).catch(() => null)) || '';
 }
 function referencedIds() {
@@ -394,6 +439,7 @@ function referencedIds() {
   return ids;
 }
 async function collectGarbage() {
+  if (server) return; // the server removes screenshots that nothing refers to when the data is saved
   try {
     const keep = referencedIds();
     for (const k of (await Shots.keys()) || []) if (!keep.has(k)) await Shots.del(k);
@@ -408,8 +454,9 @@ async function fileToDataUrl(file) {
     const c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    let d = c.toDataURL('image/webp', 0.92);
-    if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', 0.92);
+    const type = c.toDataURL('image/webp', 0.5).startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+    let d = '';
+    for (const q of [0.92, 0.8, 0.65, 0.5]) { d = c.toDataURL(type, q); if (d.length * 0.75 < 1.3e6) break; }
     return d;
   } finally { URL.revokeObjectURL(url); }
 }
@@ -484,7 +531,25 @@ function card(title, ent, u, color, hpd, extra) {
       ${extra || ''}
     </dl></div>`;
 }
+// Next year only shows the calendar: it has no allowance of its own yet, just what is left of this year's annual leave
+function renderNextYearCards() {
+  const hpd = state.settings.weeklyHours / 5, u = usage(year), prev = entitlement(year - 1), pu = usage(year - 1);
+  const carry = prev ? prev.annual - pu.annual.taken - pu.annual.booked : 0;
+  const adj = Number(state.adjustments[year] || 0);
+  const extra = `<dt>Left over from ${year - 1}</dt><dd>${r1(carry)} h</dd>`
+    + (adj ? `<dt>Adjustment</dt><dd>${adj > 0 ? '+' : ''}${r1(adj)} h</dd>` : '')
+    + `<dt>${year} allowance</dt><dd>not counted yet</dd>`;
+  const sickUsed = u.sick.taken + u.sick.booked, otherUsed = u.other.taken + u.other.booked;
+  const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence).length;
+  $('cards').innerHTML =
+    card('Annual leave ' + year + ' (left over only)', carry + adj, u.annual, 'var(--annual)', hpd, extra) +
+    `<div class="card"><div class="muted">Sick leave ${year}</div><div class="big">${r1(sickUsed)} h</div>
+      <div class="muted">${year} sick leave allowance is not counted yet.</div></div>` +
+    `<div class="card"><div class="muted">Unpaid / other ${year}</div><div class="big">${r1(otherUsed)} h</div>
+      <div class="muted">${missing ? `<span class="tag missing">${missing} ${missing === 1 ? 'entry' : 'entries'} without evidence</span>` : 'Every entry has evidence'}</div></div>`;
+}
 function renderCards() {
+  if (year > thisYear) return renderNextYearCards();
   const ent = entitlement(year), u = usage(year);
   if (!ent) { $('cards').innerHTML = `<div class="card">No entitlement before the start date (${esc(state.settings.startDate)}).</div>`; return; }
   const methodNote = ent.frac < 1 ? `<dt>Year worked</dt><dd>${ent.days}/${ent.daysInYear} days</dd>` : '';
@@ -537,7 +602,7 @@ function renderMonths() {
 
 function evidenceCell(e) {
   const ev = e.evidence;
-  if (!ev) return `<span class="tag missing">Missing</span> <button type="button" class="small" data-edit="${e.date}">Add</button>`;
+  if (!ev) return `<span class="tag missing">Missing</span>${canEdit ? ` <button type="button" class="small" data-edit="${e.date}">Add</button>` : ''}`;
   const bits = [];
   if (ev.source) bits.push(`<span class="tag src">${esc(ev.source)}</span>`);
   const who = [ev.from, fmtSent(ev.sentAt)].filter(Boolean).join(', ');
@@ -554,8 +619,8 @@ function renderEntries() {
     return `<tr><td style="white-space:nowrap">${DOW_LONG[dt.getDay()].slice(0, 3)} ${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}</td>
       <td><span class="tag ${e.type}">${TYPE_LABEL[e.type]}</span>${e.date > todayIso ? ' <span class="muted">booked</span>' : ''}</td>
       <td class="num">${r1(e.hours)}</td><td>${esc(e.note)}</td><td>${evidenceCell(e)}</td>
-      <td><button type="button" class="small" data-edit="${e.date}">Edit</button></td></tr>`;
-  }).join('') : '<tr><td colspan="6" class="muted">No leave this year yet. Click a day on the calendar to add one.</td></tr>';
+      <td>${canEdit ? `<button type="button" class="small" data-edit="${e.date}">Edit</button>` : ''}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="muted">No leave this year yet.${canEdit ? ' Click a day on the calendar to add one.' : ''}</td></tr>`;
 }
 
 function renderSettings() {
@@ -567,6 +632,7 @@ function renderSettings() {
 function render() {
   $('yearLabel').textContent = year;
   $('prevYear').disabled = year <= parse(state.settings.startDate).getFullYear();
+  $('nextYear').disabled = year >= maxYear;
   renderCards(); renderMonths(); renderEntries(); renderSettings();
 }
 
@@ -576,6 +642,7 @@ async function viewEvidence(s) {
   const e = state.entries.find(x => x.date === s); if (!e || !e.evidence) return;
   const ev = e.evidence, dt = parse(s);
   viewing = s;
+  $('evEdit').hidden = !canEdit;
   $('evTitle').textContent = `Evidence: ${DOW_LONG[dt.getDay()]} ${dt.getDate()} ${MONTHS[dt.getMonth()]} ${dt.getFullYear()}`;
   const meta = [
     ['Leave', `${TYPE_LABEL[e.type]}, ${r1(e.hours)} h`], ['Source', ev.source], ['Approved / sent by', ev.from],
@@ -658,7 +725,9 @@ $('dayForm').addEventListener('submit', async ev => {
   if (rawLink && !safeLink(rawLink)) { $('eLinkErr').hidden = false; $('eLink').focus(); return; }
   const hours = Number($('fHours').value) || 0;
   if (hours <= 0) return;
-  for (const im of draftImages) if (im.data) { await Shots.put(im.id, im.data).catch(() => {}); delete im.data; }
+  try {
+    for (const im of draftImages) if (im.data) { await Shots.put(im.id, im.data); delete im.data; }
+  } catch (e) { if (server) { setStatus(e.message || 'Could not upload a screenshot, so nothing was saved.'); return; } }
   const evidence = normEvidence({
     source: $('eSource').value, from: $('eFrom').value.trim(), where: $('eWhere').value.trim(),
     sentAt: $('eSentAt').value, quote: $('eQuote').value.trim(), link: rawLink, images: draftImages
@@ -685,15 +754,20 @@ $('btnRemove').addEventListener('click', () => {
   save(); $('dayDlg').close(); render(); collectGarbage();
 });
 $('btnCancel').addEventListener('click', () => $('dayDlg').close());
-$('months').addEventListener('click', ev => { const b = ev.target.closest('button[data-date]'); if (b && !b.disabled) openDay(b.dataset.date); });
+$('months').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-date]'); if (!b || b.disabled) return;
+  if (canEdit) return openDay(b.dataset.date);
+  const e = state.entries.find(x => x.date === b.dataset.date); // visitors can only look
+  if (e && e.evidence) viewEvidence(e.date);
+});
 $('entries').addEventListener('click', ev => {
   const v = ev.target.closest('[data-view]'); if (v) return viewEvidence(v.dataset.view);
-  const b = ev.target.closest('[data-edit]'); if (b) openDay(b.dataset.edit);
+  const b = ev.target.closest('[data-edit]'); if (b && canEdit) openDay(b.dataset.edit);
 });
 
 // Toolbar
 $('prevYear').addEventListener('click', () => { year--; render(); });
-$('nextYear').addEventListener('click', () => { year++; render(); });
+$('nextYear').addEventListener('click', () => { if (year < maxYear) { year++; render(); } });
 $('btnExport').addEventListener('click', async () => {
   const out = clone(state); out.images = {};
   for (const id of referencedIds()) { const d = await Shots.get(id).catch(() => null); if (d) out.images[id] = d; }
@@ -708,6 +782,7 @@ $('fileImport').addEventListener('change', async ev => {
   const f = ev.target.files[0]; if (!f) return;
   try {
     const obj = JSON.parse(await f.text());
+    if (server && !confirm('Replace the shared data, which everyone with the link sees, with this file?')) { ev.target.value = ''; return; }
     for (const [id, d] of Object.entries(obj.images || {})) if (typeof d === 'string' && d.startsWith('data:image/')) await Shots.put(id, d);
     state = normalise(obj);
     save(); render(); collectGarbage(); setStatus(`Imported ${state.entries.length} entries from ${f.name}.`);
@@ -732,7 +807,63 @@ $('btnReset').addEventListener('click', () => {
   save(); render(); collectGarbage();
 });
 
-render();
+// Mode and owner login
+function applyMode() {
+  document.body.classList.toggle('server', server);
+  document.body.classList.toggle('readonly', !canEdit);
+  $('btnOwner').hidden = !server;
+  $('btnOwner').textContent = canEdit ? 'Log out' : 'Owner login';
+  document.querySelectorAll('#settingsForm input, #settingsForm select').forEach(el => { el.disabled = !canEdit; });
+  if (server) {
+    $('intro').textContent = canEdit
+      ? 'Annual and sick leave with Malta public holidays and the approval behind each day. Click any working day to add, change or remove leave.'
+      : 'Annual and sick leave with Malta public holidays and the approval behind each day. Click a day with leave, or View, to see the proof.';
+    $('storeNote').textContent = canEdit
+      ? 'Changes are saved on the server and everyone with the link sees them. Use Export now and then to keep a backup file.'
+      : 'This page is read-only. Only the owner can change it.';
+  }
+}
+async function setOwner(key) {
+  ownerKey = key; canEdit = !server || !!key;
+  try { if (key) localStorage.setItem(KEY_STORE, key); else localStorage.removeItem(KEY_STORE); } catch (e) {}
+  applyMode(); render();
+}
+// 'yes' (accepted), 'no' (rejected) or 'down' (could not ask)
+async function checkKey(key) {
+  try { return (await fetch('/api/auth', { headers: { Authorization: 'Bearer ' + key } })).status === 204 ? 'yes' : 'no'; } catch (e) { return 'down'; }
+}
+$('btnOwner').addEventListener('click', async () => {
+  if (canEdit) { await setOwner(''); setStatus('Logged out. The page is read-only again.'); return; }
+  const key = (prompt('Owner key:') || '').trim();
+  if (!key) return;
+  const ok = await checkKey(key);
+  if (ok === 'yes') { await setOwner(key); setStatus('Owner login accepted. You can edit now.'); }
+  else setStatus(ok === 'no' ? 'That key was not accepted.' : 'Could not reach the server.');
+});
+async function init() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    const data = r.ok && (r.headers.get('content-type') || '').includes('application/json') ? await r.json() : null;
+    if (data && Number.isInteger(data.rev)) {
+      server = true; serverRev = data.rev;
+      state = normalise(data.state || clone(DEFAULT_STATE));
+      // Opening the page once with #key=... logs the owner in on that device; the key is then removed from the address bar
+      const fromLink = /^#key=([\w-]+)$/.exec(location.hash);
+      if (fromLink) history.replaceState(null, '', location.pathname + location.search);
+      let key = fromLink ? fromLink[1] : '';
+      if (!key) try { key = localStorage.getItem(KEY_STORE) || ''; } catch (e) {}
+      if (key) {
+        const ok = await checkKey(key);
+        if (ok === 'yes') { ownerKey = key; try { localStorage.setItem(KEY_STORE, key); } catch (e) {} }
+        else if (ok === 'no') { try { localStorage.removeItem(KEY_STORE); } catch (e) {} }
+      }
+      canEdit = !!ownerKey;
+    }
+  } catch (e) { /* no API here: keep the browser-only mode */ }
+  year = Math.min(maxYear, Math.max(thisYear, parse(state.settings.startDate).getFullYear()));
+  applyMode(); render();
+}
+init();
 </script>
 </body>
 </html>

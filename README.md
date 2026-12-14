@@ -6,7 +6,7 @@ A leave tracker with a calendar, Malta public holidays, annual and sick leave ba
 - **Everyone with the link can read it.** The records and screenshots are stored on the server (Cloudflare D1).
 - **Only the owner can change it.** Writes need the owner key (the `EDIT_KEY` secret). Open the page once with
   `/#key=<your key>` to log in on a device, or use the "Owner login" button.
-- The calendar opens up to next year. Next year has no allowance of its own yet: it only uses what is left over from this year.
+- The calendar opens up to next year. Each year has its own allowance; what is left of the year before is shown as a note and is not added in.
 - Opened as a plain file (no server), it still works and keeps everything in the browser only.
 
 ## Run and test

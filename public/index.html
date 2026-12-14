@@ -293,7 +293,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const clone = o => JSON.parse(JSON.stringify(o));
 const todayIso = isoOf(new Date());
 const thisYear = new Date().getFullYear();
-// The calendar can be opened one year ahead. That year does not get its own allowance yet: it only uses what is left over.
+// The calendar can be opened one year ahead. Each year has its own allowance; what is left of the year before is only shown as a note.
 const maxYear = thisYear + 1;
 
 // Server mode: served with the /api endpoints, the data lives on the server for everyone with the link and only the
@@ -531,30 +531,14 @@ function card(title, ent, u, color, hpd, extra) {
       ${extra || ''}
     </dl></div>`;
 }
-// Next year only shows the calendar: it has no allowance of its own yet, just what is left of this year's annual leave
-function renderNextYearCards() {
-  const hpd = state.settings.weeklyHours / 5, u = usage(year), prev = entitlement(year - 1), pu = usage(year - 1);
-  const carry = prev ? prev.annual - pu.annual.taken - pu.annual.booked : 0;
-  const adj = Number(state.adjustments[year] || 0);
-  const extra = `<dt>Left over from ${year - 1}</dt><dd>${r1(carry)} h</dd>`
-    + (adj ? `<dt>Adjustment</dt><dd>${adj > 0 ? '+' : ''}${r1(adj)} h</dd>` : '')
-    + `<dt>${year} allowance</dt><dd>not counted yet</dd>`;
-  const sickUsed = u.sick.taken + u.sick.booked, otherUsed = u.other.taken + u.other.booked;
-  const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence).length;
-  $('cards').innerHTML =
-    card('Annual leave ' + year + ' (left over only)', carry + adj, u.annual, 'var(--annual)', hpd, extra) +
-    `<div class="card"><div class="muted">Sick leave ${year}</div><div class="big">${r1(sickUsed)} h</div>
-      <div class="muted">${year} sick leave allowance is not counted yet.</div></div>` +
-    `<div class="card"><div class="muted">Unpaid / other ${year}</div><div class="big">${r1(otherUsed)} h</div>
-      <div class="muted">${missing ? `<span class="tag missing">${missing} ${missing === 1 ? 'entry' : 'entries'} without evidence</span>` : 'Every entry has evidence'}</div></div>`;
-}
 function renderCards() {
-  if (year > thisYear) return renderNextYearCards();
   const ent = entitlement(year), u = usage(year);
   if (!ent) { $('cards').innerHTML = `<div class="card">No entitlement before the start date (${esc(state.settings.startDate)}).</div>`; return; }
   const methodNote = ent.frac < 1 ? `<dt>Year worked</dt><dd>${ent.days}/${ent.daysInYear} days</dd>` : '';
+  const prev = entitlement(year - 1), pu = usage(year - 1);
+  const leftover = prev ? `<dt>Left from ${year - 1} (not included)</dt><dd>${r1(prev.annual - pu.annual.taken - pu.annual.booked)} h</dd>` : '';
   const holExtra = `<dt>Weekend holidays added</dt><dd>${state.settings.method === 'flat' || ent.frac >= 1 ? ent.wk : ent.wkAfter} x ${r1(ent.hpd)} h</dd>`
-    + (ent.adj ? `<dt>Adjustment</dt><dd>${ent.adj > 0 ? '+' : ''}${r1(ent.adj)} h</dd>` : '') + methodNote;
+    + (ent.adj ? `<dt>Adjustment</dt><dd>${ent.adj > 0 ? '+' : ''}${r1(ent.adj)} h</dd>` : '') + methodNote + leftover;
   const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence).length;
   const upcoming = [];
   for (const y of [year, year + 1]) for (const [d, n] of holidays(y)) if (d >= todayIso && upcoming.length < 4) {

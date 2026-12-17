@@ -73,6 +73,11 @@ body.readonly #importLbl,body.readonly #btnSaveSettings,body.server #btnReset{di
 .day.part::after{content:"";position:absolute;bottom:3px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:currentColor}
 .day.noev::before,.legend i.noev::before{content:"";position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--danger)}
 .day.today{border-color:var(--text)}
+.day.req{border:2px dashed currentColor;font-style:italic}
+.tag.req{background:transparent;color:var(--muted);border:1px dashed var(--muted)}
+#xlDlg{width:min(1000px,96vw)}
+#xlDlg td,#xlDlg th{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+#xlDlg h4{margin:14px 0 6px;font-size:14px}
 .day:not(.off):hover{border-color:var(--muted)}
 .empty{aspect-ratio:1/1}
 section.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:16px}
@@ -160,6 +165,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
     <span><i style="background:var(--hol-bg);border:1px solid var(--hol)"></i>Public holiday</span>
     <span><i style="background:var(--weekend)"></i>Weekend</span>
     <span>Dot = part day</span>
+    <span><i style="border:2px dashed var(--annual);box-sizing:border-box"></i>Requested, not approved yet</span>
     <span><i class="noev" style="background:var(--weekend)"></i>Red corner = no evidence yet</span>
   </div>
 
@@ -212,6 +218,12 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
       </label>
       <label>Hours<input id="fHours" type="number" min="0.5" max="24" step="0.5" required></label>
     </div>
+    <label>Status
+      <select id="fStatus">
+        <option value="">Taken or booked (approved)</option>
+        <option value="requested">Requested, for review (not approved yet)</option>
+      </select>
+    </label>
     <div class="row">
       <button type="button" data-quick="full">Full day</button>
       <button type="button" data-quick="half">Half day</button>
@@ -256,6 +268,18 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
   </form>
 </dialog>
 
+<dialog id="xlDlg">
+  <h3>Export</h3>
+  <p class="muted" style="font-size:13px;margin:0 0 4px">Preview of the Excel file. Days marked "Requested" get their own sheet, "For review", with the balance if they are approved.</p>
+  <div id="xlBody"></div>
+  <div class="actions" style="margin-top:14px">
+    <button type="button" id="xlBackup" title="Everything including screenshots, to restore with Import">Backup file (JSON)</button>
+    <span class="spacer"></span>
+    <button type="button" id="xlClose">Close</button>
+    <button type="button" id="xlDownload" class="primary">Download Excel</button>
+  </div>
+</dialog>
+
 <dialog id="evDlg">
   <h3 id="evTitle"></h3>
   <div id="evBody"></div>
@@ -268,6 +292,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
 
 <dialog id="lightbox"><img id="lbImg" alt=""></dialog>
 
+<script src="xlsx.js"></script>
 <script>
 const STORE_KEY = 'leave-tracker-v1';
 // Bump seedVersion when adding entries or evidence below; `since` / `evidenceSince` mark the version that
@@ -327,7 +352,7 @@ function normEvidence(ev) {
   return hasEvidence(out) ? out : null;
 }
 function normEntry(e) {
-  return { date: e.date, type: TYPE_LABEL[e.type] ? e.type : 'other', hours: Number(e.hours) || 0, note: e.note ? String(e.note) : '', evidence: normEvidence(e.evidence) };
+  return { date: e.date, type: TYPE_LABEL[e.type] ? e.type : 'other', hours: Number(e.hours) || 0, note: e.note ? String(e.note) : '', evidence: normEvidence(e.evidence), requested: !!e.requested };
 }
 function normalise(s) {
   return {
@@ -508,9 +533,11 @@ function entitlement(y) {
   return { annual: base + adj, base, adj, sick: s.sickWeeks * s.weeklyHours * frac, frac, days, daysInYear, wk, wkAfter, hpd };
 }
 function usage(y) {
-  const u = { annual: { taken: 0, booked: 0 }, sick: { taken: 0, booked: 0 }, other: { taken: 0, booked: 0 } };
+  const u = { annual: { taken: 0, booked: 0, requested: 0 }, sick: { taken: 0, booked: 0, requested: 0 }, other: { taken: 0, booked: 0, requested: 0 } };
   for (const e of state.entries) {
     if (!e.date.startsWith(y + '-')) continue;
+    // Requested days are only a wish waiting for review: they do not count as taken or booked
+    if (e.requested) { u[e.type].requested += e.hours; continue; }
     u[e.type][e.date <= todayIso ? 'taken' : 'booked'] += e.hours;
   }
   return u;
@@ -528,6 +555,7 @@ function card(title, ent, u, color, hpd, extra) {
       <dt>Entitlement</dt><dd>${r1(ent)} h</dd>
       <dt>Taken</dt><dd>${r1(u.taken)} h</dd>
       <dt>Booked (future)</dt><dd>${r1(u.booked)} h</dd>
+      ${u.requested ? `<dt>Requested (for review)</dt><dd>${r1(u.requested)} h</dd><dt>Left if approved</dt><dd>${r1(left - u.requested)} h</dd>` : ''}
       ${extra || ''}
     </dl></div>`;
 }
@@ -539,7 +567,7 @@ function renderCards() {
   const leftover = prev ? `<dt>Left from ${year - 1} (not included)</dt><dd>${r1(prev.annual - pu.annual.taken - pu.annual.booked)} h</dd>` : '';
   const holExtra = `<dt>Weekend holidays added</dt><dd>${state.settings.method === 'flat' || ent.frac >= 1 ? ent.wk : ent.wkAfter} x ${r1(ent.hpd)} h</dd>`
     + (ent.adj ? `<dt>Adjustment</dt><dd>${ent.adj > 0 ? '+' : ''}${r1(ent.adj)} h</dd>` : '') + methodNote + leftover;
-  const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence).length;
+  const missing = state.entries.filter(e => e.date.startsWith(year + '-') && !e.evidence && !e.requested).length;
   const upcoming = [];
   for (const y of [year, year + 1]) for (const [d, n] of holidays(y)) if (d >= todayIso && upcoming.length < 4) {
     const dt = parse(d);
@@ -571,10 +599,11 @@ function renderMonths() {
       else if (isWeekend(dt)) cls.push('we');
       if (e) {
         cls.push(e.type);
-        title += `: ${TYPE_LABEL[e.type]}, ${r1(e.hours)} h${e.note ? ' (' + e.note + ')' : ''}`;
-        title += e.evidence ? `. Evidence: ${e.evidence.source || 'saved'}${e.evidence.from ? ', ' + e.evidence.from : ''}` : '. No evidence yet';
+        if (e.requested) cls.push('req');
+        title += `: ${e.requested ? 'REQUESTED ' : ''}${TYPE_LABEL[e.type]}, ${r1(e.hours)} h${e.note ? ' (' + e.note + ')' : ''}`;
+        title += e.requested ? '. Waiting for approval' : e.evidence ? `. Evidence: ${e.evidence.source || 'saved'}${e.evidence.from ? ', ' + e.evidence.from : ''}` : '. No evidence yet';
         if (e.hours < hpd) cls.push('part');
-        if (!e.evidence) cls.push('noev');
+        if (!e.evidence && !e.requested) cls.push('noev');
       }
       if (s === todayIso) { cls.push('today'); title += ' (today)'; }
       html += `<button type="button" class="${cls.join(' ')}" data-date="${s}" title="${esc(title)}" aria-label="${esc(title)}"${s < start ? ' disabled' : ''}>${d}</button>`;
@@ -586,6 +615,7 @@ function renderMonths() {
 
 function evidenceCell(e) {
   const ev = e.evidence;
+  if (!ev && e.requested) return '<span class="muted">Waiting for approval</span>';
   if (!ev) return `<span class="tag missing">Missing</span>${canEdit ? ` <button type="button" class="small" data-edit="${e.date}">Add</button>` : ''}`;
   const bits = [];
   if (ev.source) bits.push(`<span class="tag src">${esc(ev.source)}</span>`);
@@ -601,7 +631,7 @@ function renderEntries() {
   $('entries').innerHTML = rows.length ? rows.map(e => {
     const dt = parse(e.date);
     return `<tr><td style="white-space:nowrap">${DOW_LONG[dt.getDay()].slice(0, 3)} ${dt.getDate()} ${MONTHS[dt.getMonth()].slice(0, 3)} ${dt.getFullYear()}</td>
-      <td><span class="tag ${e.type}">${TYPE_LABEL[e.type]}</span>${e.date > todayIso ? ' <span class="muted">booked</span>' : ''}</td>
+      <td><span class="tag ${e.type}">${TYPE_LABEL[e.type]}</span>${e.requested ? ' <span class="tag req">requested</span>' : e.date > todayIso ? ' <span class="muted">booked</span>' : ''}</td>
       <td class="num">${r1(e.hours)}</td><td>${esc(e.note)}</td><td>${evidenceCell(e)}</td>
       <td>${canEdit ? `<button type="button" class="small" data-edit="${e.date}">Edit</button>` : ''}</td></tr>`;
   }).join('') : `<tr><td colspan="6" class="muted">No leave this year yet.${canEdit ? ' Click a day on the calendar to add one.' : ''}</td></tr>`;
@@ -660,6 +690,7 @@ function openDay(s) {
   $('fType').value = e ? e.type : 'annual';
   $('fHours').value = e ? e.hours : hpd;
   $('fNote').value = e ? e.note : '';
+  $('fStatus').value = e && e.requested ? 'requested' : '';
   $('fUntil').value = ''; $('fUntil').min = s;
   $('eSource').value = ev ? ev.source : ''; $('eFrom').value = ev ? ev.from : ''; $('eWhere').value = ev ? ev.where : '';
   $('eSentAt').value = ev ? ev.sentAt : ''; $('eQuote').value = ev ? ev.quote : ''; $('eLink').value = ev ? ev.link : '';
@@ -716,7 +747,7 @@ $('dayForm').addEventListener('submit', async ev => {
     source: $('eSource').value, from: $('eFrom').value.trim(), where: $('eWhere').value.trim(),
     sentAt: $('eSentAt').value, quote: $('eQuote').value.trim(), link: rawLink, images: draftImages
   });
-  const data = { type: $('fType').value, hours, note: $('fNote').value.trim(), evidence };
+  const data = { type: $('fType').value, hours, note: $('fNote').value.trim(), evidence, requested: $('fStatus').value === 'requested' };
   const until = $('fUntil').value;
   if (until && until > current) {
     let n = 0;
@@ -752,7 +783,7 @@ $('entries').addEventListener('click', ev => {
 // Toolbar
 $('prevYear').addEventListener('click', () => { year--; render(); });
 $('nextYear').addEventListener('click', () => { if (year < maxYear) { year++; render(); } });
-$('btnExport').addEventListener('click', async () => {
+async function downloadBackup() {
   const out = clone(state); out.images = {};
   for (const id of referencedIds()) { const d = await Shots.get(id).catch(() => null); if (d) out.images[id] = d; }
   const a = document.createElement('a');
@@ -761,7 +792,78 @@ $('btnExport').addEventListener('click', async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   setStatus(`Exported a backup with ${Object.keys(out.images).length} stored screenshot(s). Screenshot files next to the HTML are referenced by path.`);
-});
+}
+
+// Export: one set of tables feeds both the on-page preview and the Excel file
+const TYPE_ORDER = ['annual', 'sick', 'other'];
+function statusOf(e) { return e.requested ? 'Requested (for review)' : e.date <= todayIso ? 'Taken' : 'Booked'; }
+function exportTables() {
+  const sorted = [...state.entries].sort((a, b) => a.date.localeCompare(b.date));
+  const day = s => DOW_LONG[parse(s).getDay()].slice(0, 3);
+  const leave = {
+    head: ['Date', 'Day', 'Type', 'Hours', 'Status', 'Note', 'Source', 'Approved / sent by', 'Where', 'Sent', 'Message text', 'Link', 'Screenshots'],
+    widths: [12, 6, 15, 7, 22, 34, 12, 20, 30, 17, 60, 40, 12],
+    rows: sorted.map(e => { const ev = e.evidence || {}; return [{ date: e.date }, day(e.date), TYPE_LABEL[e.type], r1(e.hours), statusOf(e), e.note, ev.source || '', ev.from || '', ev.where || '', (ev.sentAt || '').replace('T', ' '), ev.quote || '', ev.link || '', ev.images ? ev.images.length : 0]; })
+  };
+  // Balance before any request, then each requested day in date order
+  const left = {};
+  const review = {
+    head: ['Date', 'Day', 'Type', 'Hours', 'Note', 'Left after this day if approved (h)'],
+    widths: [12, 6, 15, 7, 40, 30],
+    rows: sorted.filter(e => e.requested).map(e => {
+      const y = Number(e.date.slice(0, 4)), key = y + e.type, ent = entitlement(y);
+      if (!(key in left)) {
+        const u = usage(y)[e.type];
+        left[key] = ent && e.type !== 'other' ? (e.type === 'annual' ? ent.annual : ent.sick) - u.taken - u.booked : null;
+      }
+      if (left[key] !== null) left[key] -= e.hours;
+      return [{ date: e.date }, day(e.date), TYPE_LABEL[e.type], r1(e.hours), e.note, left[key] === null ? '' : r1(left[key])];
+    })
+  };
+  const balances = {
+    head: ['Year', 'Type', 'Allowance (h)', 'Taken (h)', 'Booked (h)', 'Requested (h)', 'Left (h)', 'Left if approved (h)'],
+    widths: [8, 15, 14, 11, 11, 14, 10, 20],
+    rows: []
+  };
+  for (let y = parse(state.settings.startDate).getFullYear(); y <= maxYear; y++) {
+    const ent = entitlement(y); if (!ent) continue;
+    const u = usage(y);
+    for (const [type, allowance] of [['annual', ent.annual], ['sick', ent.sick]]) {
+      const l = allowance - u[type].taken - u[type].booked;
+      balances.rows.push([y, TYPE_LABEL[type], r1(allowance), r1(u[type].taken), r1(u[type].booked), r1(u[type].requested), r1(l), r1(l - u[type].requested)]);
+    }
+  }
+  return { review, leave, balances };
+}
+function previewTable(tbl) {
+  const cell = v => v && typeof v === 'object' ? esc(v.date) : typeof v === 'number' ? String(v) : esc(v === null || v === undefined ? '' : v);
+  return `<div class="tablewrap"><table><thead><tr>${tbl.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>`
+    + tbl.rows.map(r => `<tr>${r.map(v => `<td${typeof v === 'number' ? ' class="num"' : ''}>${cell(v)}</td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
+}
+function openExport() {
+  const t = exportTables();
+  $('xlBody').innerHTML = (t.review.rows.length
+      ? `<h4>For review (${t.review.rows.length} requested ${t.review.rows.length === 1 ? 'day' : 'days'})</h4>${previewTable(t.review)}`
+      : '<h4>For review</h4><div class="muted" style="font-size:13px">No requested days yet. Click a day on the calendar, set Status to "Requested, for review", and it will be listed here.</div>')
+    + `<h4>Leave (${t.leave.rows.length})</h4>${t.leave.rows.length ? previewTable(t.leave) : '<div class="muted" style="font-size:13px">No leave yet.</div>'}`
+    + `<h4>Balances</h4>${previewTable(t.balances)}`;
+  $('xlDlg').showModal();
+}
+function downloadExcel() {
+  const t = exportTables();
+  const sheet = (name, tbl) => ({ name, rows: [tbl.head, ...tbl.rows], widths: tbl.widths });
+  const sheets = [...(t.review.rows.length ? [sheet('For review', t.review)] : []), sheet('Leave', t.leave), sheet('Balances', t.balances)];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buildXlsx(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `leave-tracker-${todayIso}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setStatus(`Downloaded the Excel file with ${sheets.length} sheets.`);
+}
+$('btnExport').addEventListener('click', openExport);
+$('xlDownload').addEventListener('click', downloadExcel);
+$('xlBackup').addEventListener('click', downloadBackup);
+$('xlClose').addEventListener('click', () => $('xlDlg').close());
 $('fileImport').addEventListener('change', async ev => {
   const f = ev.target.files[0]; if (!f) return;
   try {

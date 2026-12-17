@@ -75,6 +75,8 @@ body.readonly #importLbl,body.readonly #btnSaveSettings,body.server #btnReset{di
 .day.today{border-color:var(--text)}
 .day.req{border:2px dashed currentColor;font-style:italic}
 .tag.req{background:transparent;color:var(--muted);border:1px dashed var(--muted)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;z-index:20;max-width:90vw;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+#btnOwner.nudge{outline:3px solid var(--annual);outline-offset:2px}
 #xlDlg{width:min(1000px,96vw)}
 #xlDlg td,#xlDlg th{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
 #xlDlg h4{margin:14px 0 6px;font-size:14px}
@@ -412,6 +414,14 @@ async function pullState() {
   } catch (e) {}
 }
 function setStatus(t) { $('status').textContent = t; }
+let toastTimer;
+function toast(msg) {
+  if (!msg) return;
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
 
 // Screenshots live in IndexedDB (localStorage is too small for images); falls back to memory if blocked
 const Shots = {
@@ -773,7 +783,10 @@ $('months').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-date]'); if (!b || b.disabled) return;
   if (canEdit) return openDay(b.dataset.date);
   const e = state.entries.find(x => x.date === b.dataset.date); // visitors can only look
-  if (e && e.evidence) viewEvidence(e.date);
+  if (e && e.evidence) return viewEvidence(e.date);
+  // Without this hint a visitor would click and see nothing happen
+  toast(server ? 'This is a read-only view, so nothing can be changed here. If this is your page, click "Owner login" at the top.' : '');
+  $('btnOwner').classList.add('nudge'); setTimeout(() => $('btnOwner').classList.remove('nudge'), 3000);
 });
 $('entries').addEventListener('click', ev => {
   const v = ev.target.closest('[data-view]'); if (v) return viewEvidence(v.dataset.view);
